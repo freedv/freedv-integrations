@@ -56,14 +56,8 @@
 #include "FreeDVReporter.h"
 
 #include "rade_api.h"
+#include "rade_speech.h"
 #include "git_version.h"
-
-extern "C" 
-{
-    #include "fargan_config.h"
-    #include "fargan.h"
-    #include "lpcnet.h"
-}
 
 #define SOFTWARE_NAME "freedv-flex"
 
@@ -310,17 +304,11 @@ int main(int argc, char** argv)
     auto radeTextPtr = rade_text_create();
     assert(radeTextPtr != nullptr);
 
-    log_info("Creating FARGAN objects");
-    FARGANState fargan;
-    LPCNetEncState *lpcnetEncState = nullptr;
-
-    float zeros[320] = {0};
-    float in_features[5*NB_TOTAL_FEATURES] = {0};
-    fargan_init(&fargan);
-    fargan_cont(&fargan, zeros, in_features);
-
-    lpcnetEncState = lpcnet_encoder_create();
-    assert(lpcnetEncState != nullptr);
+    log_info("Creating RADE speech objects");
+    rade_speech_enc* speechEnc = rade_speech_enc_open();
+    assert(speechEnc != nullptr);
+    rade_speech_dec* speechDec = rade_speech_dec_open();
+    assert(speechDec != nullptr);
     
     std::string radioIp = "";
     auto radioAddrEnv = getenv("SSDR_RADIO_ADDRESS"); // NOLINT
@@ -349,8 +337,8 @@ int main(int argc, char** argv)
     
     // Initialize audio pipelines
     auto callbackObj = vitaTask.getCallbackData();
-    MinimalTxRxThread txThread(true, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, lpcnetEncState, &fargan, radeTextPtr, callbackObj);
-    MinimalTxRxThread rxThread(false, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, lpcnetEncState, &fargan, radeTextPtr, callbackObj);
+    MinimalTxRxThread txThread(true, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, speechEnc, speechDec, radeTextPtr, callbackObj);
+    MinimalTxRxThread rxThread(false, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, speechEnc, speechDec, radeTextPtr, callbackObj);
 
     log_info("Starting TX/RX threads");
     txThread.start();
@@ -514,7 +502,7 @@ int main(int argc, char** argv)
     rade_finalize();
     rade_text_destroy(radeTextPtr);
 
-    // Clean up Opus
-    lpcnet_encoder_destroy(lpcnetEncState);
+    rade_speech_dec_close(speechDec);
+    rade_speech_enc_close(speechEnc);
     return 0;
 }

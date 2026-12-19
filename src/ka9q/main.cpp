@@ -64,13 +64,7 @@
 #include "git_version.h"
 
 #include "rade_api.h"
-
-extern "C" 
-{
-    #include "fargan_config.h"
-    #include "fargan.h"
-    #include "lpcnet.h"
-}
+#include "rade_speech.h"
 
 constexpr int DEFAULT_INPUT_SAMPLE_RATE = 8000;
 constexpr int DEFAULT_OUTPUT_SAMPLE_RATE = 16000;
@@ -263,17 +257,10 @@ int main(int argc, char** argv)
     auto radeTextPtr = rade_text_create();
     assert(radeTextPtr != nullptr);
 
-    log_info("Creating FARGAN objects");
-    FARGANState fargan;
-    LPCNetEncState *lpcnetEncState = nullptr;
-
-    float zeros[320] = {0};
-    float in_features[5*NB_TOTAL_FEATURES] = {0};
-    fargan_init(&fargan);
-    fargan_cont(&fargan, zeros, in_features);
-
-    lpcnetEncState = lpcnet_encoder_create();
-    assert(lpcnetEncState != nullptr);
+    // RX only, so no encoder (rade_speech_enc is only used by the TX step).
+    log_info("Creating RADE speech decoder");
+    rade_speech_dec* speechDec = rade_speech_dec_open();
+    assert(speechDec != nullptr);
     
     // Set up RT handler
     auto realtimeHelper = std::make_shared<MinimalRealtimeHelper>();
@@ -290,7 +277,7 @@ int main(int argc, char** argv)
     assert(callbackObj->outfifo2 != nullptr);
 
     // Initialize RX thread
-    MinimalTxRxThread rxThread(false, inputSampleRate, outputSampleRate, realtimeHelper, radeObj, lpcnetEncState, &fargan, radeTextPtr, callbackObj.get());
+    MinimalTxRxThread rxThread(false, inputSampleRate, outputSampleRate, realtimeHelper, radeObj, nullptr, speechDec, radeTextPtr, callbackObj.get());
 
     log_info("Starting RX thread");
     rxThread.start();
@@ -415,8 +402,7 @@ int main(int argc, char** argv)
     rade_finalize();
     rade_text_destroy(radeTextPtr);
 
-    // Clean up Opus
-    lpcnet_encoder_destroy(lpcnetEncState);
+    rade_speech_dec_close(speechDec);
 
     return 0;
 }
