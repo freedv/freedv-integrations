@@ -1,4 +1,4 @@
 [submodule "src/backend"]
 	path = src/backend
 	url = https://github.com/tmiw/freedv-backend
-	branch = radev2-dev
+	branch = v2.0-dev
