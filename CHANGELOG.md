@@ -2,7 +2,9 @@
 
 ## v3.0.0 December 2026
 
-1. Other:
+1. Feature enhancements:
+    * flex: add STATION\_CALLSIGN / --callsign override (PR #21) - thanks @KD4Z!
+2. Other:
     * Switching from RADEV1 to RADEV2. (PR #15)
     * Flex: consolidate FDVU/FDVL into FDV to match USB-only calling convention. (PR #15)
  
