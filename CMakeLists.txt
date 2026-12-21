@@ -8,7 +8,7 @@ endif()
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum OS X deployment version")
 
 set(PROJECT_NAME freedv-integrations)
-set(PROJECT_VERSION 2.4.1)
+set(PROJECT_VERSION 3.0.0)
 set(PROJECT_DESCRIPTION "Officially supported FreeDV radio integrations")
 set(PROJECT_HOMEPAGE_URL "https://freedv.org")
 
@@ -35,7 +35,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(FreeDV_VERSION ${PROJECT_VERSION})
-#set(FREEDV_VERSION_TAG "dev") # to indicate non-official release
+set(FREEDV_VERSION_TAG "dev") # to indicate non-official release
 
 #       
 # Find the git hash if this is a working copy.

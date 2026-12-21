@@ -56,14 +56,8 @@
 #include "FreeDVReporter.h"
 
 #include "rade_api.h"
+#include "rade_speech.h"
 #include "git_version.h"
-
-extern "C" 
-{
-    #include "fargan_config.h"
-    #include "fargan.h"
-    #include "lpcnet.h"
-}
 
 #define SOFTWARE_NAME "freedv-flex"
 
@@ -76,6 +70,7 @@ int spotTimeoutSeconds = 600; // 10 minute default
 
 std::string utRxFeatureFile;
 std::string utTxFeatureFile;
+std::atomic<bool> receivedCallsign;
 
 void OnSignalExit(int)
 {
@@ -98,6 +93,8 @@ void ReportReceivedCallsign(rade_text_t, const char *txt_ptr, int length, void *
     {
         std::string callsign(txt_ptr, length);
         auto snr = reportObj->rxThread->getSnr();
+
+        receivedCallsign.store(true, std::memory_order_release);
 
         if (reportObj->reporter != nullptr)
         {
@@ -300,24 +297,18 @@ int main(int argc, char** argv)
     log_info("Creating RADE object");
     char modelFile[1];
     modelFile[0] = 0;
-    struct rade* radeObj = rade_open(modelFile, RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_VERBOSE_0);
+    struct rade* radeObj = rade_open(modelFile, RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_MODE_V2 | RADE_VERBOSE_0);
     assert(radeObj != nullptr);
     
     log_info("Creating RADE text object");
     auto radeTextPtr = rade_text_create();
     assert(radeTextPtr != nullptr);
 
-    log_info("Creating FARGAN objects");
-    FARGANState fargan;
-    LPCNetEncState *lpcnetEncState = nullptr;
-
-    float zeros[320] = {0};
-    float in_features[5*NB_TOTAL_FEATURES] = {0};
-    fargan_init(&fargan);
-    fargan_cont(&fargan, zeros, in_features);
-
-    lpcnetEncState = lpcnet_encoder_create();
-    assert(lpcnetEncState != nullptr);
+    log_info("Creating RADE speech objects");
+    rade_speech_enc* speechEnc = rade_speech_enc_open();
+    assert(speechEnc != nullptr);
+    rade_speech_dec* speechDec = rade_speech_dec_open();
+    assert(speechDec != nullptr);
     
     std::string radioIp = "";
     auto radioAddrEnv = getenv("SSDR_RADIO_ADDRESS"); // NOLINT
@@ -346,8 +337,8 @@ int main(int argc, char** argv)
     
     // Initialize audio pipelines
     auto callbackObj = vitaTask.getCallbackData();
-    MinimalTxRxThread txThread(true, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, lpcnetEncState, &fargan, radeTextPtr, callbackObj);
-    MinimalTxRxThread rxThread(false, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, lpcnetEncState, &fargan, radeTextPtr, callbackObj);
+    MinimalTxRxThread txThread(true, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, speechEnc, speechDec, radeTextPtr, callbackObj);
+    MinimalTxRxThread rxThread(false, FLEX_SAMPLE_RATE, FLEX_SAMPLE_RATE, realtimeHelper, radeObj, speechEnc, speechDec, radeTextPtr, callbackObj);
 
     log_info("Starting TX/RX threads");
     txThread.start();
@@ -400,7 +391,7 @@ int main(int argc, char** argv)
         {
             rxCounter = (rxCounter + 1) % 10;
             auto snr = rxThread.getSnr();
-            if (rxCounter == 0 && !disableReporting && !reportController.isHidden())
+            if (rxCounter == 0 && !disableReporting && !reportController.isHidden() && !receivedCallsign.load(std::memory_order_acquire))
             {
                 reportController.reportCallsign("", snr);
             }
@@ -408,6 +399,7 @@ int main(int argc, char** argv)
         }
         else
         {
+            receivedCallsign.store(false, std::memory_order_release);
             vitaTask.sendMeter(meterMeterId, -99);
         }
     }, true);
@@ -420,15 +412,10 @@ int main(int argc, char** argv)
         // Add callsign to EOO so others can report us
         log_info("Setting EOO bits");
         int nsyms = rade_n_eoo_bits(radeObj);
-        float* eooSyms = new float[nsyms];
-        assert(eooSyms);
                 
-        rade_text_generate_tx_string(radeTextPtr, callsign.c_str(), callsign.size(), eooSyms, nsyms);
-        rade_tx_set_eoo_bits(radeObj, eooSyms);
+        rade_text_generate_tx_string(radeTextPtr, callsign.c_str(), callsign.size());
 
         reportController.updateRadioCallsign(callsign);
-
-        delete[] eooSyms; // RADE stores the EOO itself so no need to keep it around
     }, nullptr);
     tcpTask.setWaveformGridSquareUpdateFn([&](FlexTcpTask&, std::string const& gridSquare, void*) {
         if (stationGridSquare == "")
@@ -515,7 +502,7 @@ int main(int argc, char** argv)
     rade_finalize();
     rade_text_destroy(radeTextPtr);
 
-    // Clean up Opus
-    lpcnet_encoder_destroy(lpcnetEncState);
+    rade_speech_dec_close(speechDec);
+    rade_speech_enc_close(speechEnc);
     return 0;
 }

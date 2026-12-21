@@ -64,13 +64,7 @@
 #include "git_version.h"
 
 #include "rade_api.h"
-
-extern "C" 
-{
-    #include "fargan_config.h"
-    #include "fargan.h"
-    #include "lpcnet.h"
-}
+#include "rade_speech.h"
 
 constexpr int DEFAULT_INPUT_SAMPLE_RATE = 8000;
 constexpr int DEFAULT_OUTPUT_SAMPLE_RATE = 16000;
@@ -117,6 +111,7 @@ void printUsage(char* appName)
     log_info("    -l|--reporting-locator: The grid square/locator to use for FreeDV Reporter reporting.");
     log_info("    -f|--reporting-frequency-hz: The frequency to report for FreeDV Reporter reporting, in hertz. (Example: 14236000 for 14.236MHz)");
     log_info("    -m|--reporting-message: Optional message to report for the Message column on FreeDV Reporter.");
+    log_info("    --rx-features: Output RX features to disk for testing.");
     log_info("    -h|--help: This help message.");
     log_info("    -v|--version: Prints the application version and exits.");
     log_info("");
@@ -144,6 +139,7 @@ int main(int argc, char** argv)
         {"reporting-locator",     required_argument, 0,  'l' },
         {"reporting-freq-hz",     required_argument, 0,  'f' },
         {"reporting-message",     required_argument, 0,  'm' },
+        {"rx-features",           required_argument, 0,  'r' },
         {"help",                  no_argument,       0,  'h' },
         {"version",               no_argument,       0,  'v' },
         {0,         0,                 0,  0 }
@@ -156,6 +152,12 @@ int main(int argc, char** argv)
     {
         switch(c)
         {
+            case 'r':
+            {
+                utRxFeatureFile = optarg;
+                log_info("Writing RX features to %s", optarg);
+                break;
+            }
             case 'i':
             case 'o':
             {
@@ -248,24 +250,17 @@ int main(int argc, char** argv)
     log_info("Creating RADE object");
     char modelFile[1];
     modelFile[0] = 0;
-    struct rade* radeObj = rade_open(modelFile, RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_VERBOSE_0);
+    struct rade* radeObj = rade_open(modelFile, RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_MODE_V2 | RADE_VERBOSE_0);
     assert(radeObj != nullptr);
     
     log_info("Creating RADE text object");
     auto radeTextPtr = rade_text_create();
     assert(radeTextPtr != nullptr);
 
-    log_info("Creating FARGAN objects");
-    FARGANState fargan;
-    LPCNetEncState *lpcnetEncState = nullptr;
-
-    float zeros[320] = {0};
-    float in_features[5*NB_TOTAL_FEATURES] = {0};
-    fargan_init(&fargan);
-    fargan_cont(&fargan, zeros, in_features);
-
-    lpcnetEncState = lpcnet_encoder_create();
-    assert(lpcnetEncState != nullptr);
+    // RX only, so no encoder (rade_speech_enc is only used by the TX step).
+    log_info("Creating RADE speech decoder");
+    rade_speech_dec* speechDec = rade_speech_dec_open();
+    assert(speechDec != nullptr);
     
     // Set up RT handler
     auto realtimeHelper = std::make_shared<MinimalRealtimeHelper>();
@@ -282,7 +277,7 @@ int main(int argc, char** argv)
     assert(callbackObj->outfifo2 != nullptr);
 
     // Initialize RX thread
-    MinimalTxRxThread rxThread(false, inputSampleRate, outputSampleRate, realtimeHelper, radeObj, lpcnetEncState, &fargan, radeTextPtr, callbackObj.get());
+    MinimalTxRxThread rxThread(false, inputSampleRate, outputSampleRate, realtimeHelper, radeObj, nullptr, speechDec, radeTextPtr, callbackObj.get());
 
     log_info("Starting RX thread");
     rxThread.start();
@@ -407,8 +402,7 @@ int main(int argc, char** argv)
     rade_finalize();
     rade_text_destroy(radeTextPtr);
 
-    // Clean up Opus
-    lpcnet_encoder_destroy(lpcnetEncState);
+    rade_speech_dec_close(speechDec);
 
     return 0;
 }
